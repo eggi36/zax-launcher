@@ -489,7 +489,7 @@ static void set_draw_byte(DWORD address, const char *what)
 #define ZIP_MOUNT       CODE(0x5c1a30)
 enum { NO_PACK_MAX = 32, PACK_NAME_MAX = 0x50 };
 static char g_no_pack[NO_PACK_MAX][PACK_NAME_MAX];
-static int g_no_pack_count, g_no_pack_used[NO_PACK_MAX];
+static int g_no_pack_count;
 typedef char (THISCALL *mount_fn)(void *list, const char *archive, DWORD new_root, DWORD check, const char *at,
                                   DWORD lazy, DWORD flags);
 
@@ -510,7 +510,6 @@ static char THISCALL mount_pack(void *list, const char *archive, DWORD new_root,
     const int n = lstrlenA(name);
     for (int i = 0; i < g_no_pack_count; i++)
         if (lstrlenA(g_no_pack[i]) == n && str_nieq(name, g_no_pack[i], n) == 0) {
-            g_no_pack_used[i] = 1;
             log_line("Pack %s left out (/NoPack)", archive);
             return 0;
         }
@@ -565,8 +564,28 @@ static void install_no_packs(void)
     *(INT32 *)(site + 1) = (INT32)((BYTE *)mount_pack - (site + 5));
     VirtualProtect(site, 5, old, &old);
     FlushInstructionCache(GetCurrentProcess(), site, 5);
+    /* the game mounts every *.RED next to Zax.exe: a /NoPack name that is none of them (a typing error) leaves nothing
+       out, said here instead of silently (review 2026-11-21, E10) */
+    static int found[NO_PACK_MAX];      /* once per start; static: no memset without a C runtime */
+    char pattern[MAX_PATH + 16];
+    exe_dir(pattern);
+    lstrcatA(pattern, "*.RED");
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            const int n = lstrlenA(fd.cFileName);
+            for (int i = 0; i < g_no_pack_count; i++)
+                if (lstrlenA(g_no_pack[i]) == n && str_nieq(fd.cFileName, g_no_pack[i], n) == 0)
+                    found[i] = 1;
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
     for (int i = 0; i < g_no_pack_count; i++)
-        log_line("Pack %s will be left out", g_no_pack[i]);
+        if (found[i])
+            log_line("Pack %s will be left out", g_no_pack[i]);
+        else
+            log_line("/NoPack %s: no pack of that name next to Zax.exe, nothing left out for it", g_no_pack[i]);
 }
 
 #include "zax_fixes.h"
