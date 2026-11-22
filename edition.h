@@ -53,14 +53,18 @@ static const BYTE *pe_at(const struct pe_view *pe, DWORD va, DWORD n)
     if (va < IMAGE_BASE)
         return NULL;
     DWORD rva = va - IMAGE_BASE;
+    /* every sum checked against its wrap: a crafted Zax.exe's section fields near 2^32 (review4 H9) */
     if (pe->mapped)
-        return rva + n <= pe->size ? pe->base + rva : NULL;
+        return n <= pe->size && rva <= pe->size - n ? pe->base + rva : NULL;
     for (int i = 0; i < pe->count; i++) {
         const IMAGE_SECTION_HEADER *s = &pe->sections[i];
-        if (rva >= s->VirtualAddress && rva + n <= s->VirtualAddress + s->SizeOfRawData) {
-            DWORD off = s->PointerToRawData + (rva - s->VirtualAddress);
-            return off + n <= pe->size ? pe->base + off : NULL;
-        }
+        if (rva < s->VirtualAddress || s->SizeOfRawData < n || rva - s->VirtualAddress > s->SizeOfRawData - n)
+            continue;
+        DWORD in = rva - s->VirtualAddress;
+        if (s->PointerToRawData > pe->size || in > pe->size - s->PointerToRawData)
+            return NULL;
+        DWORD off = s->PointerToRawData + in;
+        return n <= pe->size - off ? pe->base + off : NULL;
     }
     return NULL;
 }

@@ -1,8 +1,8 @@
 /* Zax-Launcher.dll: the fixes of fixes.h (/Fix Name), made in the running Zax.exe. Each one first compares the bytes
  * at its sites with those of the original (build 1308; build 1309 has the same bytes at every site, only DrawHudCrash
  * differs: 1309 has the test already) and stays off, with a line in Zax-Launcher.log, when they differ. A fix changes
- * nothing else: without its switch the game runs the original code. The bugs, their addresses and the port's fixes
- * that these follow: docs/FIXES.md; zax-redone docs/ORIGINAL_BUGS.md.
+ * nothing else: without its switch the game runs the original code. The bugs and their addresses: docs/FIXES.md;
+ * zax-decomp docs/ORIGINAL_BUGS.md.
  * Included by zax_launcher_dll.c after its helpers (log_line, CODE, STR, THISCALL). */
 #pragma once
 #include "fixes.h"
@@ -155,7 +155,7 @@ static int fix_sound_channels(void)
 /* ---- PlayOnceAfterLoad (ORIGINAL_BUGS 1.20): CEntityBehaviorPlaySequenceOnce's Create 0x4966d0 and CreateArray
  * 0x496720 mark its speed +0x18 unset (-1); Begin overwrites it as before; Update 0x497010 of an object still marked
  * (made by a load, which does not run Begin) takes Begin's values: the speed from "Speed To Play" +0x14, the play
- * ratio +0x10 1.0, "Stationary" +0x24 cleared (as the port's [Fix] PlayOnceAfterLoad) ----------------------------- */
+ * ratio +0x10 1.0, "Stationary" +0x24 cleared ------------------------------------------------------------------- */
 
 static int g_play_once_reports;
 void __cdecl play_once_report(void *self)
@@ -233,7 +233,7 @@ static int fix_smooth_turning(void)
 
 /* ---- ShieldOverflow (ORIGINAL_BUGS 1.10): CShieldAI::Damage 0x56da70 (its vtable slot at 0x5ffb14, the only
  * reference). The cave in its branch for a hit at or above the charge notes the scaled damage and the charge; the
- * slot's wrapper then returns the part above the charge in the units the damage came in, as the port does --------- */
+ * slot's wrapper then returns the part above the charge in the units the damage came in ------------------------- */
 
 DWORD g_shield_seen, g_shield_scaled, g_shield_charge;
 static DWORD g_shield_damage_fn;
@@ -257,6 +257,7 @@ static float f32(DWORD bits)
     return u.f;
 }
 
+static int g_shield_reports;
 typedef float (THISCALL *shield_fn)(void *self, void *e, float damage, DWORD type);
 static float THISCALL shield_damage(void *self, void *e, float damage, DWORD type)
 {
@@ -267,7 +268,8 @@ static float THISCALL shield_damage(void *self, void *e, float damage, DWORD typ
         float scaled = f32(g_shield_scaled), charge = f32(g_shield_charge);
         if (scaled > charge && scaled > 0) {
             r = damage * (scaled - charge) / scaled;
-            log_line("Fix ShieldOverflow: hit %d, charge %d, %d passes through", (int)scaled, (int)charge, (int)r);
+            if (g_shield_reports < 20 && ++g_shield_reports)   /* capped as the other fixes' lines (review5 P76-3) */
+                log_line("Fix ShieldOverflow: hit %d, charge %d, %d passes through", (int)scaled, (int)charge, (int)r);
         }
     }
     g_shield_seen = outer;
@@ -493,10 +495,9 @@ static int fix_quit_during_movie(void)
     return 1;
 }
 
-/* ---- GroundBlend (ORIGINAL_BUGS 1.1) and AmplifyGreen (1.3): the port's 16-bit formulas ----------------------- */
+/* ---- GroundBlend (ORIGINAL_BUGS 1.1) and AmplifyGreen (1.3): exact 16-bit formulas ------------------------------ */
 
-/* d towards s by w (0..255, above that as 255): per channel the rounded mean weighted by 255 (the port's
- * fix_blend565, zax-redone reimpl/src/port_fix.cpp) */
+/* d towards s by w (0..255, above that as 255): per channel the rounded mean weighted by 255 */
 WORD __cdecl fix_blend565(DWORD d, DWORD s, DWORD w)
 {
     if (w > 255)
@@ -652,7 +653,7 @@ static int fix_goto_ai_cross(void)
  * corner plus (320, 240) (the constants 0x5eff98/0x5eff9c, shared with other code). Its two fadds (0x4f2712, 0x4f2763)
  * read the DLL's half view size instead, updated by a call in place of the fld before the first (0x4f270c): the view
  * rectangle the world hands its layer (+0x2e4..+0x2f0), or the zoom frame (+0x2a4) when player 0's zoom (+0xd8) is not
- * 1.0, as the port's [Fix] ListenerCentre ------------------------------------------------------------------------ */
+ * 1.0 ------------------------------------------------------------------------------------------------------------- */
 
 float g_listener_hx = 320.0f, g_listener_hy = 240.0f;
 static int g_listener_w = -1, g_listener_h = -1, g_listener_reports;
@@ -705,7 +706,7 @@ static int fix_listener_centre(void)
     return 1;
 }
 
-/* ---- The hardening fixes: the same guards as the port's (its hardening group), each the smallest patch of the
+/* ---- The hardening fixes: guards against unusual or modded data, each the smallest patch of the
  * original that gives its result; logged where a cave sees the case (at most 5 lines each) ------------------------- */
 
 static int g_hardening_reports[FIXES];
@@ -716,7 +717,7 @@ void __cdecl hardening_report(int fix, const char *what)
 }
 
 /* AmplifyEdges (ORIGINAL_BUGS 2.20): Amplify Light's two 16-bit edge row drawers (0x437c10 clipped, 0x437e10; fastcall,
- * ret 0xc) call the edge span tables, which are 0 for Amplify Light; they now return at once, as the port's */
+ * ret 0xc) call the edge span tables, which are 0 for Amplify Light; they now return at once */
 static void __attribute__((fastcall)) amplify_edge_row(void *a, void *b, DWORD c, DWORD d, DWORD e)
 {
     (void)a, (void)b, (void)c, (void)d, (void)e;
@@ -839,7 +840,7 @@ static int fix_empty_lists(void)
 
 /* RleGetColor (ORIGINAL_BUGS 3.6): CFrame::GetColor's two 16-bit red masks (0x4aaed0, 0x4ab0d7) keep 0xf8 instead of
  * 0xfffff8: the same for a 5-6-5 pixel, and the RLE branch's "drawn" value -1 gives white instead of an index far past
- * the colour table, as the port's */
+ * the colour table */
 static int fix_rle_get_color(void)
 {
     static const BYTE mask[] = {0x25, 0xf8, 0xff, 0xff, 0x00, 0x52, 0x50};   /* and eax, 0xfffff8; push edx; push eax */
@@ -899,4 +900,32 @@ static void install_fixes(const char *cmd)
     for (int i = 0; i < FIXES; i++)
         if (fix_on(cmd, i) && FIX_INSTALL[i]())
             log_line("Fix %s enabled", FIX[i].name);
+    /* a /Fix value that names no fix (a typo, a fix of a newer launcher) is said, not silently ignored (review4 H7) */
+    const char *e;
+    for (const char *t = next_token(cmd, &e); t; t = next_token(e, &e)) {
+        const char *v;
+        if (e - t > 5 && str_nieq(t, "/Fix:", 5) == 0)
+            v = t + 5;
+        else if (token_is(t, e, "/Fix")) {
+            v = next_token(e, &e);
+            if (!v || *v == '/' || *v == '-') {
+                log_line("/Fix without a fix name, ignored");
+                if (v)
+                    e = v;
+                continue;
+            }
+        } else
+            continue;
+        char name[64];
+        int n = 0;
+        for (; v < e && n + 1 < (int)sizeof name; v++)
+            if (*v != '"')
+                name[n++] = *v;
+        name[n] = 0;
+        int known = token_is(name, name + n, FIX_HARDENING);
+        for (int i = 0; !known && i < FIXES; i++)
+            known = token_is(name, name + n, FIX[i].name);
+        if (!known)
+            log_line("/Fix %s: no fix of that name, ignored", name);
+    }
 }

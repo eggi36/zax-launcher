@@ -43,6 +43,7 @@
 #include <windows.h>
 #include <stdarg.h>
 #include "mini.h"
+#include "blank.h"
 #include "edition.h"
 
 #define THISCALL __attribute__((thiscall))
@@ -526,6 +527,10 @@ static void read_no_packs(const char *cmd)
         if (!token_is(t, e, "/NoPack"))
             continue;
         const char *v = next_token(e, &e);
+        if (v && (*v == '/' || *v == '-')) {   /* a switch of its own, not a pack name (review5 P77-3) */
+            e = v;
+            v = NULL;
+        }
         char name[MAX_PATH];
         int i = 0;
         for (; v && v < e && i + 1 < (int)sizeof name; v++)
@@ -732,12 +737,15 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
     if (has_switch(cmd, "/NoEntryDraw"))
         set_draw_byte(NO_ENTRY_DRAW, "No queue entries in the dirty tiles");
     install_fixes(cmd);
-    if (!arg_value(cmd, "Map", g_map, sizeof g_map)) {
+    const int map = arg_value(cmd, "Map", g_map, sizeof g_map);
+    arg_value(cmd, "Spawn", g_spawn, sizeof g_spawn);
+    arg_value(cmd, "Difficulty", g_difficulty, sizeof g_difficulty);
+    if (blank_own_switches((char *)cmd))   /* after the last read of them */
+        log_line("A value with an unterminated quote: blanked up to the next switch only");
+    if (!map) {
         log_line("No /Map given, game starts normally");
         return TRUE;
     }
-    arg_value(cmd, "Spawn", g_spawn, sizeof g_spawn);
-    arg_value(cmd, "Difficulty", g_difficulty, sizeof g_difficulty);
     for (char *p = g_map; *p; p++)  /* as in Rules.txt: paths with / */
         if (*p == '\\')
             *p = '/';

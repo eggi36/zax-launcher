@@ -61,8 +61,10 @@ static inline int zip_prefix(const char *s, int n, const char *prefix)
 {
     int i = 0;
     for (; prefix[i]; i++) {
+        if (i >= n)   /* before s[i]: never a byte past the name (review5 P77-5) */
+            return 0;
         char a = s[i] == '\\' ? '/' : zip_lower(s[i]);
-        if (i >= n || a != prefix[i])
+        if (a != prefix[i])
             return 0;
     }
     return i;
@@ -81,6 +83,9 @@ static inline int zip_map_name(const char *name, int n, char *out, int cap)
     if (n < 5 || !zip_prefix(name + n - 4, 4, ".zax") || n - 4 >= cap)
         return -1;
     n -= 4;
+    for (int i = 0; i < n; i++)   /* a name with a quote or a control byte cannot go into /Map "..." (review5 P77-5) */
+        if (name[i] == '"' || (unsigned char)name[i] < 0x20)
+            return -1;
     for (int i = 0; i < n; i++)
         out[i] = name[i] == '\\' ? '/' : name[i];
     out[n] = 0;

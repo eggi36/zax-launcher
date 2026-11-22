@@ -3,7 +3,7 @@
  * these labels and tooltips and remembers them in Zax-Launcher.ini ([Fixes] Name=0/1); there DPlaySlot100 is ticked by
  * default (on_in_window), the rest is not. Used by the exe (window, help) and the DLL (the switch names).
  * The hardening fixes (from FIX_FIRST_HARDENING on: guards against crashes on modded or broken data, nothing the shipped
- * game reaches) form a group as in the port: /Fix Hardening turns on all of them, and the Fixes page shows them behind
+ * game reaches) form a group: /Fix Hardening turns on all of them, and the Fixes page shows them behind
  * one "Hardening" box. */
 #pragma once
 #include "mini.h"
@@ -89,7 +89,7 @@ static const struct {
     {"ListenerCentre", "3D sound heard from the view's centre",
      "The original hears the world's sounds from (320, 240) of the view's top-left corner, the middle of a 640 x 480 "
      "view, which the game never has: at 800 x 600 (a view of 800 x 544 above the panel) that is 80 pixels left of and "
-     "32 above its middle, so a sound at Zax is panned to the right; at 640 x 480 (640 x 424) 28 above it. With this on "
+     "32 above its middle, so a sound at Zax is panned to the right; at 640 x 480 (640 x 424) 28 below it. With this on "
      "the listener is the view's middle.", 0},
     /* Hardening (FIX_FIRST_HARDENING on) */
     {"AmplifyEdges", "Amplify Light soft edges",
@@ -103,7 +103,7 @@ static const struct {
      "nothing.", 0},
     {"ItemData", "Projectiles without their data",
      "An item asked for a projectile value it has no data for reads address 0 (a crash). With this on the value is 0. "
-     "The port's switch also covers the HUD and given items; the launcher only this part.", 0},
+     "The same bug's cases in the HUD and in given items are not covered.", 0},
     {"EmptyLists", "Item lists without records",
      "A segmented item's renderer reads through a missing catalogue record or a record whose item did not load (a "
      "crash). With this on it finds no item (the game's own report, as for an item of the wrong kind).", 0},

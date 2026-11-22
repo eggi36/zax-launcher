@@ -80,7 +80,8 @@ static inline int has_switch(const char *args, const char *name)
 }
 
 /* The token after the switch /name (name without the slash) without its quotes, e.g. Act 1/M1M2/01 Main for
- * /Map "Act 1/M1M2/01 Main"; 0 without the switch or without a value */
+ * /Map "Act 1/M1M2/01 Main"; 0 without the switch or without a value (an empty one, or a next token that starts with
+ * an unquoted /: that one is a switch), and out is then left untouched */
 static inline int arg_value(const char *args, const char *name, char *out, int size)
 {
     char sw[64];
@@ -93,8 +94,15 @@ static inline int arg_value(const char *args, const char *name, char *out, int s
         if (!token_is(t, e, sw))
             continue;
         const char *v = next_token(e, &e);
+        if (!v || *v == '/' || *v == '-')   /* no value: the next token is a switch of its own (review5 P77-3) */
+            return 0;
+        int n = 0;
+        for (const char *q = v; q < e; q++)
+            n += *q != '"';
+        if (!n)   /* "" leaves out as it was: a default such as "Normal" stays (review5 P77-2) */
+            return 0;
         int i = 0;
-        for (; v && v < e && i + 1 < size; v++)
+        for (; v < e && i + 1 < size; v++)
             if (*v != '"')
                 out[i++] = *v;
         out[i] = 0;

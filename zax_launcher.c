@@ -203,8 +203,12 @@ static int inject(HANDLE process, const char *dll)
         th = CreateRemoteThread(process, NULL, 0, load, remote, 0, NULL);
     DWORD loaded = 0;
     if (th) {
-        WaitForSingleObject(th, 15000);
-        GetExitCodeThread(th, &loaded);
+        /* a thread still in LoadLibraryA after 15 s is no load: its argument stays allocated, it may still read it
+         * (review4 H6) */
+        if (WaitForSingleObject(th, 15000) != WAIT_OBJECT_0 || !GetExitCodeThread(th, &loaded) || loaded == STILL_ACTIVE) {
+            CloseHandle(th);
+            return 0;
+        }
         CloseHandle(th);
     }
     if (remote)
@@ -267,7 +271,8 @@ static int take_load_dlls(const char *args, char *rest, int rest_size, char name
 
 static int launch(const char *all_args)
 {
-    static char dir[MAX_PATH], exe[MAX_PATH + 16], dll[MAX_PATH + 16], cmd[8192], args[8192];
+    /* dll holds the folder (up to MAX_PATH) and a /LoadDll name (up to MAX_PATH) (review4 H5) */
+    static char dir[MAX_PATH], exe[MAX_PATH + 16], dll[2 * MAX_PATH + 16], cmd[8192], args[8192];
     static char extra[LOAD_DLL_MAX][MAX_PATH];
     const int extras = take_load_dlls(all_args, args, sizeof args, extra);
     if (extras < 0)
@@ -528,7 +533,7 @@ static char g_args[4096];
 enum { LIST_FIX, LIST_HARD, LISTS };
 static struct {
     HWND wnd;
-    int scroll, rows;
+    int scroll, rows, wheel;   /* wheel: the part of a notch not scrolled yet (in WHEEL_DELTA units times 3) */
 } g_lists[LISTS];
 static HWND g_build_parent;   /* where add() puts a control: the window (NULL), or one of the lists */
 
@@ -821,6 +826,7 @@ static int combo_data(int id)
     return i == CB_ERR ? 0 : (int)SendMessageA(item(id), CB_GETITEMDATA, (WPARAM)i, 0);
 }
 
+static int g_args_full;   /* a part did not fit: Start refuses (review5 P76-5) */
 static void add_arg(const char *fmt, const char *value)
 {
     char part[600];
@@ -829,7 +835,8 @@ static void add_arg(const char *fmt, const char *value)
         if (g_args[0])
             lstrcatA(g_args, " ");
         lstrcatA(g_args, part);
-    }
+    } else
+        g_args_full = 1;
 }
 
 /* ---- Packs page: the *.RED beside Zax.exe -----------------------------------------------------------------------
@@ -1022,9 +1029,15 @@ static LRESULT CALLBACK list_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
         list_scroll_to(wnd, pos);
         return 0;
     }
-    case WM_MOUSEWHEEL:   /* a box passes the wheel on to its parent (DefWindowProc) */
-        list_scroll_to(wnd, g_lists[l].scroll - (short)HIWORD(wp) / WHEEL_DELTA * 3);
+    case WM_MOUSEWHEEL: {   /* a box passes the wheel on to its parent (DefWindowProc) */
+        /* fine-grained wheels send deltas below WHEEL_DELTA: summed up, three rows a notch (review5 P76-7) */
+        g_lists[l].wheel += (short)HIWORD(wp) * 3;
+        const int rows = g_lists[l].wheel / WHEEL_DELTA;
+        g_lists[l].wheel -= rows * WHEEL_DELTA;
+        if (rows)
+            list_scroll_to(wnd, g_lists[l].scroll - rows);
         return 0;
+    }
     }
     return DefWindowProcA(wnd, msg, wp, lp);
 }
@@ -1116,23 +1129,44 @@ static void add_fix_tooltips(HWND tip)
     }
 }
 
+/* Quotes taken out of a typed or level-given value: inside "..." on the command line one would end the value early and
+ * make the rest switches of their own ("x\" /Cheats \"y"; review4 H8) */
+static void drop_quotes(char *s)
+{
+    char *w = s;
+    for (; *s; s++)
+        if (*s != '"')
+            *w++ = *s;
+    *w = 0;
+}
+
 /* Selection in the window as arguments for launch() and for display */
 static void build_args(void)
 {
     char buf[300];
     g_args[0] = 0;
+    g_args_full = 0;
     const int lan = checked(ID_HOST) ? 1 : checked(ID_JOIN) ? 2 : 0;
     const char *map = lan ? NULL : selected_map();   /* a LAN game picks its map in the host options */
     if (lan == 1)
         add_arg("%s", "-host");
-    if (lan == 2 && GetWindowTextA(item(ID_ADDRESS), buf, sizeof buf) > 0)
-        add_arg("-connect %s", buf);
-    if (lan && GetWindowTextA(item(ID_NAME), buf, sizeof buf) > 0)
-        add_arg(str_find(buf, " ") ? "-name \"%s\"" : "-name %s", buf);
+    if (lan == 2 && GetWindowTextA(item(ID_ADDRESS), buf, sizeof buf) > 0) {
+        drop_quotes(buf);
+        if (buf[0])
+            add_arg(str_find(buf, " ") ? "-connect \"%s\"" : "-connect %s", buf);
+    }
+    if (lan && GetWindowTextA(item(ID_NAME), buf, sizeof buf) > 0) {
+        drop_quotes(buf);
+        if (buf[0])
+            add_arg(str_find(buf, " ") ? "-name \"%s\"" : "-name %s", buf);
+    }
     if (map) {
         add_arg("/Map \"%s\"", map);
-        if (GetWindowTextA(item(ID_SPAWN), buf, sizeof buf) > 0)
-            add_arg("/Spawn \"%s\"", buf);
+        if (GetWindowTextA(item(ID_SPAWN), buf, sizeof buf) > 0) {
+            drop_quotes(buf);
+            if (buf[0])
+                add_arg("/Spawn \"%s\"", buf);
+        }
         for (int i = 0; i < 3; i++)
             if (checked(ID_EASY + i))
                 add_arg("/Difficulty %s", DIFFICULTY[i]);
@@ -1535,6 +1569,11 @@ static LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             build_args();
+            if (g_args_full) {   /* a start that differs from the window, without a word, is no start */
+                MessageBoxA(wnd, "The command line is too long for all choices (too many packs left out?).",
+                            "Zax-Launcher", MB_ICONWARNING);
+                return 0;
+            }
             save_settings();
             g_start = 1;
             DestroyWindow(wnd);
@@ -1625,6 +1664,8 @@ static int launcher(void)
         /* Ctrl+Tab and Ctrl+Shift+Tab switch the tabs, as in a property sheet */
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_TAB && GetKeyState(VK_CONTROL) < 0) {
             show_page((g_page + (GetKeyState(VK_SHIFT) < 0 ? PAGES - 1 : 1)) % PAGES);
+            /* the focus leaves the hidden page: a key there would still toggle its control (review5 P76-2) */
+            SetFocus(item(ID_TABS));
             continue;
         }
         if (!IsDialogMessageA(g_wnd, &msg)) {
