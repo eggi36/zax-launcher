@@ -518,6 +518,38 @@ static char THISCALL mount_pack(void *list, const char *archive, DWORD new_root,
     return mounted;
 }
 
+/* The DLL's own switches with a value (/Map, /Spawn, /Difficulty, /NoPack, /Fix, /Fix:Name) and their values, overwritten
+ * with blanks in the buffer GetCommandLineA returns once DllMain has read them. Zax.exe looks for its own options
+ * (-connect, -host, -name, /SkipMovies, /ScreenWidth, ...) as case-insensitive substrings anywhere in that line, inside a
+ * quoted value too: a map "Eigene/Re-Connect 2" made the game try a LAN join at its start (review5 P77-1). Its start
+ * code reads the line after every DllMain; the length stays the same, so nothing else of the line moves (the game
+ * copies it to its heap, which the replays compare by size). The log keeps the line as it was given. */
+static void blank_own_switches(char *cmd)
+{
+    static const char *const OWN[] = {"/Map", "/Spawn", "/Difficulty", "/NoPack", "/Fix"};
+    const char *e;
+    for (const char *t = next_token(cmd, &e); t; t = next_token(e, &e)) {
+        int own = e - t > 5 && str_nieq(t, "/Fix:", 5) == 0, with_value = 0;
+        for (int i = 0; !own && i < (int)(sizeof OWN / sizeof OWN[0]); i++)
+            own = with_value = token_is(t, e, OWN[i]);
+        if (!own)
+            continue;
+        for (char *w = (char *)t; w < e; w++)
+            *w = ' ';
+        if (!with_value)
+            continue;
+        const char *v = next_token(e, &e);
+        if (!v)
+            break;
+        if (*v == '/') {   /* no value: the next token is a switch of its own */
+            e = v;
+            continue;
+        }
+        for (char *w = (char *)v; w < e; w++)
+            *w = ' ';
+    }
+}
+
 /* Every /NoPack value of the command line (repeatable), without quotes and folder */
 static void read_no_packs(const char *cmd)
 {
@@ -526,6 +558,10 @@ static void read_no_packs(const char *cmd)
         if (!token_is(t, e, "/NoPack"))
             continue;
         const char *v = next_token(e, &e);
+        if (v && *v == '/') {   /* a switch of its own, not a pack name (review5 P77-3) */
+            e = v;
+            v = NULL;
+        }
         char name[MAX_PATH];
         int i = 0;
         for (; v && v < e && i + 1 < (int)sizeof name; v++)
@@ -732,12 +768,14 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
     if (has_switch(cmd, "/NoEntryDraw"))
         set_draw_byte(NO_ENTRY_DRAW, "No queue entries in the dirty tiles");
     install_fixes(cmd);
-    if (!arg_value(cmd, "Map", g_map, sizeof g_map)) {
+    const int map = arg_value(cmd, "Map", g_map, sizeof g_map);
+    arg_value(cmd, "Spawn", g_spawn, sizeof g_spawn);
+    arg_value(cmd, "Difficulty", g_difficulty, sizeof g_difficulty);
+    blank_own_switches((char *)cmd);   /* after the last read of them */
+    if (!map) {
         log_line("No /Map given, game starts normally");
         return TRUE;
     }
-    arg_value(cmd, "Spawn", g_spawn, sizeof g_spawn);
-    arg_value(cmd, "Difficulty", g_difficulty, sizeof g_difficulty);
     for (char *p = g_map; *p; p++)  /* as in Rules.txt: paths with / */
         if (*p == '\\')
             *p = '/';

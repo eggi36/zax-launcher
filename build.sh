@@ -5,8 +5,9 @@
 # Icon: make_icon.py creates it from the icon of Zax.exe (ZAX_EXE, otherwise the Zax.exe next to $ZAX_DATA, the folder Data or Data.dat);
 # without Zax.exe the exe gets the default Windows icon. The icon is not added to the repository.
 set -e
+# a relative output folder is the caller's, resolved before the cd (review5 P75-5)
+OUT=$(mkdir -p "${1:-$(dirname "$0")/out}" && cd "${1:-$(dirname "$0")/out}" && pwd)
 cd "$(dirname "$0")"
-OUT=$(mkdir -p "${1:-out}" && cd "${1:-out}" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 TARGET=x86-windows.xp-gnu
@@ -17,9 +18,13 @@ RC=
 ZAX_EXE=${ZAX_EXE:-${ZAX_DATA:+$(dirname "$ZAX_DATA")/Zax.exe}}
 if [ -n "$ZAX_EXE" ] && [ -f "$ZAX_EXE" ]; then
   PY=.venv/bin/python; [ -x "$PY" ] || PY=python3   # make_icon.py needs pefile and Pillow (requirements.txt)
-  "$PY" make_icon.py "$ZAX_EXE" "$TMP/Zax-Launcher.ico"
-  printf '1 ICON "Zax-Launcher.ico"\r\n' > "$TMP/zax_launcher.rc"
-  RC=zax_launcher.rc
+  # a failing icon step (no pefile/Pillow, an exe without the icon) gives the default icon, not a failed build (review5 P75-4)
+  if "$PY" make_icon.py "$ZAX_EXE" "$TMP/Zax-Launcher.ico"; then
+    printf '1 ICON "Zax-Launcher.ico"\r\n' > "$TMP/zax_launcher.rc"
+    RC=zax_launcher.rc
+  else
+    echo "Note: make_icon.py failed, building without icon" >&2
+  fi
 else
   echo "Note: no Zax.exe (set ZAX_EXE or ZAX_DATA), building without icon" >&2
 fi
