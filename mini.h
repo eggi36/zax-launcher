@@ -94,7 +94,7 @@ static inline int arg_value(const char *args, const char *name, char *out, int s
         if (!token_is(t, e, sw))
             continue;
         const char *v = next_token(e, &e);
-        if (!v || *v == '/')   /* no value: the next token is a switch of its own (review5 P77-3) */
+        if (!v || *v == '/' || *v == '-')   /* no value: the next token is a switch of its own (review5 P77-3) */
             return 0;
         int n = 0;
         for (const char *q = v; q < e; q++)

@@ -908,7 +908,7 @@ static void install_fixes(const char *cmd)
             v = t + 5;
         else if (token_is(t, e, "/Fix")) {
             v = next_token(e, &e);
-            if (!v || *v == '/') {
+            if (!v || *v == '/' || *v == '-') {
                 log_line("/Fix without a fix name, ignored");
                 if (v)
                     e = v;
