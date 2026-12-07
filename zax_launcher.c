@@ -23,6 +23,7 @@
 #include "zipdir.h"
 #include "edition.h"
 #include "fixes.h"
+#include "switch_words.h"   /* review 6: the LAN switch words out of the name and the address */
 
 static int fail(const char *what)
 {
@@ -1152,11 +1153,13 @@ static void build_args(void)
         add_arg("%s", "-host");
     if (lan == 2 && GetWindowTextA(item(ID_ADDRESS), buf, sizeof buf) > 0) {
         drop_quotes(buf);
+        drop_switch_words(buf);   /* review 6 (launcher 6): the game's -connect/-host/-name inside the value */
         if (buf[0])
             add_arg(str_find(buf, " ") ? "-connect \"%s\"" : "-connect %s", buf);
     }
     if (lan && GetWindowTextA(item(ID_NAME), buf, sizeof buf) > 0) {
         drop_quotes(buf);
+        drop_switch_words(buf);   /* review 6 (launcher 6): "Bob -connect 10.0.0.9" as a name no longer joins that host */
         if (buf[0])
             add_arg(str_find(buf, " ") ? "-name \"%s\"" : "-name %s", buf);
     }
