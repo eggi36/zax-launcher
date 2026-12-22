@@ -3,6 +3,9 @@
 #pragma once
 #include <windows.h>
 
+/* The packs the start window lists and /NoPack leaves out at most: one number for the exe and the DLL (review 7, F184) */
+enum { PACKS_MAX = 64 };
+
 void *memset(void *dst, int c, size_t n)
 {
     unsigned char *d = dst;

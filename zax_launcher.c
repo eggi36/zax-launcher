@@ -846,7 +846,7 @@ static void add_arg(const char *fmt, const char *value)
  * all ticked by default (the game as without the launcher); every unticked one becomes /NoPack Name.RED, which
  * Zax-Launcher.dll leaves out of the game's mount loop. No file in the game folder is renamed, moved or changed.
  * Remembered in Zax-Launcher.ini, [Packs]: one line per pack, Name.RED=1 or 0; a pack not named there is ticked. */
-enum { PACKS_MAX = 64, PACK_NAME = 0x50 };   /* the game keeps each name in 0x50 bytes */
+enum { PACK_NAME = 0x50 };   /* the game keeps each name in 0x50 bytes */
 static struct {
     char name[PACK_NAME];
     DWORD size;
@@ -899,7 +899,7 @@ static void pack_args(void)
     int off = 0;
     for (int i = 0; i < g_pack_count; i++)
         if (!pack_on(i)) {
-            add_arg(str_find(g_packs[i].name, " ") ? "/NoPack \"%s\"" : "/NoPack %s", g_packs[i].name);
+            add_arg("/NoPack \"%s\"", g_packs[i].name);   /* quoted always: -Name.RED would be read as a switch (review 7, F183) */
             off++;
         }
     if (!g_packs_ready)
@@ -1200,7 +1200,8 @@ static void build_args(void)
     fixes_args();
 
     static char shown[sizeof g_args + 32];
-    wsprintfA(shown, "Zax-Launcher.exe %s", g_args);
+    lstrcpyA(shown, "Zax-Launcher.exe ");   /* not wsprintfA: it ends at 1024 characters (review 7, F185) */
+    lstrcatA(shown, g_args);
     SetWindowTextA(item(ID_CMDLINE), shown);
 }
 

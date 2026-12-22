@@ -83,7 +83,7 @@ static struct edition g_ed;
 #define VT_IS_CLIENT    0x34       /* true as multiplayer client: then no "Save Game" either */
 
 /* Cheats */
-#define IAT_DISPATCH    0x5ea234   /* import entry DispatchMessageA, only call 0x599b62 */
+#define IAT_PEEK        0x5ea230   /* import entry PeekMessageA, only read at 0x599910 (App_PumpMessages 0x5998f0) */
 #define GET_PLAYER      CODE(0x4f5d80)   /* thiscall [GAME], returns the player character or 0 */
 
 /* debug log */
@@ -246,8 +246,8 @@ static void THISCALL first_step(void *self, float dt)
     ((step_fn)APP_STEP)(self, dt);
 }
 
-typedef LRESULT (WINAPI *dispatch_fn)(const MSG *msg);
-static dispatch_fn g_dispatch;
+typedef BOOL (WINAPI *peek_fn)(MSG *msg, HWND hwnd, UINT first, UINT last, UINT remove);
+static peek_fn g_peek;
 
 static void run_cheat(int i)
 {
@@ -260,18 +260,37 @@ static void run_cheat(int i)
     ((void (*)(void))CODE(CHEATS[i].routine))();
 }
 
-/* Replacement for DispatchMessageA: catch Ctrl+F keys, pass everything else on as usual. */
-static LRESULT WINAPI dispatch_hook(const MSG *msg)
+/* Replacement for PeekMessageA: catch Ctrl+F keys, pass everything else on as usual. Not DispatchMessageA, as before
+ * review 7 (F186): the pump has put the key into the game's key table by then, so an action on F2 ... F9 ran as well. */
+static BOOL WINAPI peek_hook(MSG *msg, HWND hwnd, UINT first, UINT last, UINT remove)
 {
-    if ((msg->message == WM_KEYDOWN || msg->message == WM_KEYUP) && (GetKeyState(VK_CONTROL) & 0x8000))
-        for (int i = 0; i < (int)(sizeof CHEATS / sizeof *CHEATS); i++)
-            if (msg->wParam == CHEATS[i].key) {
-                /* only on the first press, not on key repeat */
-                if (msg->message == WM_KEYDOWN && !(msg->lParam & 0x40000000))
-                    run_cheat(i);
-                return 0;  /* the game does not see the key (F9 would otherwise be "Load Map") */
+    static DWORD held;   /* the cheat keys whose press was kept from the game: their release is kept as well */
+    const BOOL got = g_peek(msg, hwnd, first, last, remove);
+    if (!got || (msg->message != WM_KEYDOWN && msg->message != WM_KEYUP))
+        return got;
+    for (int i = 0; i < (int)(sizeof CHEATS / sizeof *CHEATS); i++)
+        if (msg->wParam == CHEATS[i].key) {
+            const DWORD bit = 1u << i;
+            if (msg->message == WM_KEYUP) {
+                if (!(held & bit))
+                    break;
+                held &= ~bit;
+            } else if (msg->lParam & 0x40000000) {   /* a key repeat: as the press was */
+                if (!(held & bit))
+                    break;
+            } else {
+                held &= ~bit;
+                if (!(GetKeyState(VK_CONTROL) & 0x8000))
+                    break;
+                held |= bit;
+                run_cheat(i);
             }
-    return g_dispatch(msg);
+            msg->message = WM_NULL;   /* the game does not see the key (F9 would otherwise be "Load Map") */
+            msg->wParam = 0;
+            msg->lParam = 0;
+            break;
+        }
+    return got;
 }
 
 static void install_cheats(void)
@@ -282,16 +301,16 @@ static void install_cheats(void)
                 log_line("Cheat %s does not match, different Zax.exe? Cheats stay off.", CHEATS[i].name);
                 return;
             }
-    DWORD *slot = (DWORD *)IAT_DISPATCH;
-    FARPROC real = GetProcAddress(GetModuleHandleA("user32.dll"), "DispatchMessageA");
+    DWORD *slot = (DWORD *)IAT_PEEK;
+    FARPROC real = GetProcAddress(GetModuleHandleA("user32.dll"), "PeekMessageA");
     if (!real || *slot != (DWORD)real) {
-        log_line("DispatchMessageA import does not match, different Zax.exe? Cheats stay off.");
+        log_line("PeekMessageA import does not match, different Zax.exe? Cheats stay off.");
         return;
     }
-    g_dispatch = (dispatch_fn)real;
+    g_peek = (peek_fn)real;
     DWORD old;
     VirtualProtect(slot, 4, PAGE_READWRITE, &old);
-    *slot = (DWORD)dispatch_hook;
+    *slot = (DWORD)peek_hook;
     VirtualProtect(slot, 4, old, &old);
     log_line("Cheats enabled: Ctrl+F1 giveall, F2 loadup, F3 cash, F4 GunIt, F5 chargeit, "
              "F6 mine, F7 medic, F8 fixgun, F9 generator");
@@ -488,7 +507,7 @@ static void set_draw_byte(DWORD address, const char *what)
 #define PACK_LOOP       0x4a0e79   /* push 0; push 0; push "/"; push 0; push 1; push esi; mov ecx,edi; call */
 #define PACK_MOUNT_CALL 0x4a0e89
 #define ZIP_MOUNT       CODE(0x5c1a30)
-enum { NO_PACK_MAX = 32, PACK_NAME_MAX = 0x50 };
+enum { NO_PACK_MAX = PACKS_MAX, PACK_NAME_MAX = 0x50 };
 static char g_no_pack[NO_PACK_MAX][PACK_NAME_MAX];
 static int g_no_pack_count;
 typedef char (THISCALL *mount_fn)(void *list, const char *archive, DWORD new_root, DWORD check, const char *at,
