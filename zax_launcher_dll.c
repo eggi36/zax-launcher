@@ -31,7 +31,7 @@
  * "Load Map": the game menu's click handler knows the button [+0x13c] including the dialog
  * "Select Map", but the constructor never creates it. The DLL makes up for that.
  * Cheats: the exe still contains the routines but the release build never registers them
- * (docs/EXE_FINDINGS.md). The DLL redirects DispatchMessageA of the main loop and calls the
+ * (docs/EXE_FINDINGS.md). The DLL redirects PeekMessageA of the main loop and calls the
  * routine for the key directly.
  * DebugLog: the exe reports loading sections ("Layer Loading", "Start New Game", ...) to
  * 0x4a2650/0x4a2670, which would write to a file that is never opened. The DLL replaces both
