@@ -6,6 +6,7 @@
 # review5 P55-6). The made-up home paths, addresses and key lines are split by '' so this file itself passes the hook.
 # Run: sh tools/git-hooks/test-pre-push.sh   (exit 0 = all cases as expected)
 hook=$(cd "$(dirname "$0")" && pwd)/pre-push
+hook_test=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 zero=0000000000000000000000000000000000000000
@@ -24,6 +25,11 @@ printf '{"private_words": ["Quxblorf"], "setup_words": ["CpuTypeWord", "RemovedS
 printf '{"private_words": ["Quxblorf"], "setup_words": ["Qcpuword", "Qx"]}\n' > "$tmp/shortsetup.json"
 export ZAX_LOCAL_JSON="$tmp/local.json"
 unset ZAX_PREPUSH_ALL
+# the user's own git settings stay out: with commit.gpgsign (or a hooksPath) every commit here failed, the `&& run` after it never ran, and the test
+# still said "all cases as expected" (review 7, F091)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+[ -z "$ZAX_HOOKTEST_GITCONFIG" ] || export GIT_CONFIG_GLOBAL="$ZAX_HOOKTEST_GITCONFIG"   # the check of the count below: a configuration that breaks commits
+ran=0 left_out=0
 fails=0 tag= hookenv= expect= line= url=
 
 setup() {  # setup <folder name>: a repository with one clean commit, $base
@@ -33,7 +39,7 @@ setup() {  # setup <folder name>: a repository with one clean commit, $base
     echo clean > README.md && git add README.md && git commit -qm "Clean start" && base=$(git rev-parse HEAD)
 }
 run() {  # run <expected exit> <case> [<remote_sha>]: the hook on HEAD (and on $tag if set; $line replaces the push line)
-    want=$1 name=$2 old=${3:-$base}
+    want=$1 name=$2 old=${3:-$base} ran=$((ran + 1))
     [ -z "$line" ] && line="refs/heads/main $(git rev-parse HEAD) refs/heads/main $old"
     [ -n "$tag" ] && line="$line
 refs/tags/$tag $(git rev-parse "refs/tags/$tag") refs/tags/$tag $zero"
@@ -222,5 +228,12 @@ commit docs/other/start.png '\211PNG\r\n\032\n\000' -m ok && expect="an image ou
 commit docs/images/start.png '\211PNG\r\n\032\nQuxblorf\000' -m ok && expect="a private word" run 1 "zax-launcher: an allowed image is still scanned"
 commit docs/images/start.png '\211PNG\r\n\032\n\000' -m ok && url="https://example.com/someone/zax-decomp.git" expect="an image outside" run 1 "zax-launcher folder, zax-decomp URL: the URL's image folders"
 
+# every case written above must have run: a commit, tag or worktree that failed leaves its case out without a word (F091)
+cases=$(grep -v '^ *#' "$hook_test" | grep -oE '(^|[ &{"])run [01] "' | wc -l)
+if [ "$((ran + left_out))" -ne "$((cases))" ]; then
+    echo "FAIL  $ran of $((cases)) cases ran ($left_out left out on purpose): a git command of the others failed"
+    fails=$((fails + 1))
+fi
+echo "$ran cases ran"
 [ "$fails" -eq 0 ] && echo "all cases as expected" || echo "$fails case(s) failed"
 [ "$fails" -eq 0 ]
